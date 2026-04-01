@@ -8,10 +8,8 @@
     table { width: 100%; border-collapse: collapse; background: white; margin-bottom: 30px; }
     th, td { border: 1px solid #ccc; padding: 10px; text-align: center; }
     th { background: black; color: white; }
-
     .paid { background: #d4edda; }
     .unpaid { background: #f8d7da; }
-
     button { padding: 6px; margin: 2px; cursor: pointer; }
     input { width: 90%; padding: 5px; }
     .receipt-uploaded { color: green; font-weight: bold; margin-left:5px; }
@@ -23,221 +21,95 @@
 <div id="main-content" style="display:none;">
   <h2>ACTIVE PROJECT</h2>
   <button onclick="addRow()">➕ Add Row</button>
-
   <table id="activeTable">
-  <thead>
-  <tr>
-    <th>No</th>
-    <th>Project</th>
-    <th>Total</th>
-    <th>%</th>
-    <th>Amount</th>
-    <th>Receipt</th>
-    <th>✔</th>
-    <th>Date</th>
-    <th>Remarks</th>
-    <th>Action</th>
-  </tr>
-  </thead>
-  <tbody></tbody>
+    <thead>
+      <tr>
+        <th>No</th><th>Project</th><th>Total</th><th>%</th><th>Amount</th>
+        <th>Receipt</th><th>✔</th><th>Date</th><th>Remarks</th><th>Action</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
   </table>
 
   <h2>SETTLED</h2>
-
   <table id="settledTable">
-  <thead>
-  <tr>
-    <th>No</th>
-    <th>Project</th>
-    <th>Total</th>
-    <th>%</th>
-    <th>Amount</th>
-    <th>Receipt</th>
-    <th>Date</th>
-    <th>Remarks</th>
-    <th>Action</th>
-  </tr>
-  </thead>
-  <tbody></tbody>
+    <thead>
+      <tr>
+        <th>No</th><th>Project</th><th>Total</th><th>%</th><th>Amount</th>
+        <th>Receipt</th><th>Date</th><th>Remarks</th><th>Action</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
   </table>
 </div>
 
 <script>
-// ===== PASSWORD PROTECTION =====
-const PASSWORD = "YASARAHONLY123"; // <-- only people with this password can access
+const PASSWORD = "YASARAHONLY123";
 let userPassword = prompt("Enter password to access Payment Tracker:");
 
-if(userPassword !== PASSWORD) {
-  document.body.innerHTML = "<h2 style='color:red;'>Access Denied</h2>";
+if(userPassword !== PASSWORD){
+  document.body.innerHTML="<h2 style='color:red;'>Access Denied</h2>";
 } else {
-  document.getElementById("main-content").style.display = "block";
+  document.getElementById("main-content").style.display="block";
 
-  // ===== MAIN PAYMENT TRACKER LOGIC =====
-  let data = JSON.parse(localStorage.getItem("payments")) || {
-    active: [],
-    settled: []
-  };
+  // ===== shared data across tabs =====
+  const channel = new BroadcastChannel('payment-tracker');
+  let data = JSON.parse(localStorage.getItem("payments")) || {active:[], settled:[]};
 
-  function saveData() {
+  function saveData(){
     localStorage.setItem("payments", JSON.stringify(data));
+    channel.postMessage(data); // broadcast changes
   }
 
-  function addRow() {
-    data.active.push({
-      project: "",
-      total: 0,
-      percent: 0,
-      paid: false,
-      date: "",
-      receipt: null
-    });
-    saveData();
+  channel.onmessage = (e)=>{
+    data = e.data;
     render();
   }
 
-  function moveToSettled(index) {
-    data.settled.push(data.active[index]);
-    data.active.splice(index, 1);
-    saveData();
-    render();
-  }
+  function addRow(){ data.active.push({project:"",total:0,percent:0,paid:false,date:"",receipt:null}); saveData(); }
+  function moveToSettled(i){ data.settled.push(data.active[i]); data.active.splice(i,1); saveData(); }
+  function moveBack(i){ data.active.push(data.settled[i]); data.settled.splice(i,1); saveData(); }
+  function deleteActive(i){ if(confirm("Delete this record?")){ data.active.splice(i,1); saveData(); } }
+  function deleteSettled(i){ if(confirm("Delete this record?")){ data.settled.splice(i,1); saveData(); } }
+  function updateField(i,f,v){ data.active[i][f]=v; saveData(); }
 
-  function moveBack(index) {
-    data.active.push(data.settled[index]);
-    data.settled.splice(index, 1);
-    saveData();
-    render();
-  }
-
-  function deleteActive(index) {
-    if (confirm("Delete this record?")) {
-      data.active.splice(index, 1);
+  function uploadReceipt(e,i,type="active"){
+    const file=e.target.files[0]; if(!file) return;
+    const reader=new FileReader();
+    reader.onload=function(ev){
+      const obj={name:file.name,type:file.type,content:ev.target.result};
+      if(type==="active") data.active[i].receipt=obj;
+      else data.settled[i].receipt=obj;
       saveData();
-      render();
-    }
-  }
-
-  function deleteSettled(index) {
-    if (confirm("Delete this record?")) {
-      data.settled.splice(index, 1);
-      saveData();
-      render();
-    }
-  }
-
-  function updateField(index, field, value) {
-    data.active[index][field] = value;
-    saveData();
-    render();
-  }
-
-  function uploadReceipt(event, index, type="active") {
-    const file = event.target.files[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = function(e) {
-      const receiptObj = {
-        name: file.name,
-        type: file.type,
-        content: e.target.result
-      };
-
-      if(type === "active"){
-        data.active[index].receipt = receiptObj;
-      } else {
-        data.settled[index].receipt = receiptObj;
-      }
-      saveData();
-      render();
     };
     reader.readAsDataURL(file);
   }
 
-  function viewReceipt(index, type="active") {
-    let receipt = type === "active" ? data.active[index].receipt : data.settled[index].receipt;
-    if (!receipt) return alert("No receipt uploaded.");
-
-    const link = document.createElement('a');
-    link.href = receipt.content;
-    link.download = receipt.name;
-    link.target = "_blank";
-    link.click();
+  function viewReceipt(i,type="active"){
+    const r=type==="active"?data.active[i].receipt:data.settled[i].receipt;
+    if(!r) return alert("No receipt uploaded.");
+    const a=document.createElement('a'); a.href=r.content; a.download=r.name; a.target="_blank"; a.click();
   }
 
-  function render() {
-    let activeTable = document.querySelector("#activeTable tbody");
-    let settledTable = document.querySelector("#settledTable tbody");
+  function render(){
+    const activeTable=document.querySelector("#activeTable tbody");
+    const settledTable=document.querySelector("#settledTable tbody");
+    activeTable.innerHTML=""; settledTable.innerHTML="";
 
-    activeTable.innerHTML = "";
-    settledTable.innerHTML = "";
-
-    data.active.forEach((item, i) => {
-      let amount = (item.total * item.percent) / 100;
-      let statusClass = item.paid ? "paid" : "unpaid";
-      let remark = item.paid ? "Paid" : "Unpaid";
-
-      let receiptDisplay = '';
-      if(item.receipt){
-        receiptDisplay = `<span class="receipt-uploaded">Receipt Uploaded</span>`;
-        if(item.receipt.type.startsWith('image/')){
-          receiptDisplay += `<img class="receipt-thumb" src="${item.receipt.content}">`;
-        }
-        receiptDisplay += `<button onclick="viewReceipt(${i}, 'active')">View</button>`;
-      }
-
-      activeTable.innerHTML += `
-        <tr class="${statusClass}">
-          <td>${i+1}</td>
-          <td><input value="${item.project}" onchange="updateField(${i}, 'project', this.value)"></td>
-          <td><input type="number" value="${item.total}" onchange="updateField(${i}, 'total', this.value)"></td>
-          <td><input type="number" value="${item.percent}" onchange="updateField(${i}, 'percent', this.value)"></td>
-          <td>${amount.toFixed(2)}</td>
-          <td>
-            <input type="file" onchange="uploadReceipt(event, ${i}, 'active')">
-            ${receiptDisplay}
-          </td>
-          <td><input type="checkbox" ${item.paid ? "checked" : ""} onchange="updateField(${i}, 'paid', this.checked)"></td>
-          <td><input type="date" value="${item.date}" onchange="updateField(${i}, 'date', this.value)"></td>
-          <td>${remark}</td>
-          <td>
-            <button onclick="moveToSettled(${i})">Move</button>
-            <button onclick="deleteActive(${i})">🗑️</button>
-          </td>
-        </tr>
-      `;
+    data.active.forEach((item,i)=>{
+      const amt=(item.total*item.percent)/100;
+      const cls=item.paid?"paid":"unpaid";
+      const remark=item.paid?"Paid":"Unpaid";
+      let receiptDisplay="";
+      if(item.receipt){ receiptDisplay=`<span class="receipt-uploaded">Receipt Uploaded</span>`; if(item.receipt.type.startsWith("image/")) receiptDisplay+=`<img class="receipt-thumb" src="${item.receipt.content}">`; receiptDisplay+=`<button onclick="viewReceipt(${i},'active')">View</button>` }
+      activeTable.innerHTML+=`<tr class="${cls}"><td>${i+1}</td><td><input value="${item.project}" onchange="updateField(${i},'project',this.value)"></td><td><input type="number" value="${item.total}" onchange="updateField(${i},'total',this.value)"></td><td><input type="number" value="${item.percent}" onchange="updateField(${i},'percent',this.value)"></td><td>${amt.toFixed(2)}</td><td><input type="file" onchange="uploadReceipt(event,${i},'active')">${receiptDisplay}</td><td><input type="checkbox" ${item.paid?"checked":""} onchange="updateField(${i},'paid',this.checked)"></td><td><input type="date" value="${item.date}" onchange="updateField(${i},'date',this.value)"></td><td>${remark}</td><td><button onclick="moveToSettled(${i})">Move</button><button onclick="deleteActive(${i})">🗑️</button></td></tr>`;
     });
 
-    data.settled.forEach((item, i) => {
-      let amount = (item.total * item.percent) / 100;
-
-      let receiptDisplay = '';
-      if(item.receipt){
-        receiptDisplay = `<span class="receipt-uploaded">Receipt Uploaded</span>`;
-        if(item.receipt.type.startsWith('image/')){
-          receiptDisplay += `<img class="receipt-thumb" src="${item.receipt.content}">`;
-        }
-        receiptDisplay += `<button onclick="viewReceipt(${i}, 'settled')">View</button>`;
-      } else {
-        receiptDisplay = '—';
-      }
-
-      settledTable.innerHTML += `
-        <tr class="paid">
-          <td>${i+1}</td>
-          <td>${item.project}</td>
-          <td>${item.total}</td>
-          <td>${item.percent}</td>
-          <td>${amount.toFixed(2)}</td>
-          <td>${receiptDisplay}</td>
-          <td>${item.date}</td>
-          <td>Paid</td>
-          <td>
-            <button onclick="moveBack(${i})">♻️ Back</button>
-            <button onclick="deleteSettled(${i})">🗑️</button>
-          </td>
-        </tr>
-      `;
+    data.settled.forEach((item,i)=>{
+      const amt=(item.total*item.percent)/100;
+      let receiptDisplay="";
+      if(item.receipt){ receiptDisplay=`<span class="receipt-uploaded">Receipt Uploaded</span>`; if(item.receipt.type.startsWith("image/")) receiptDisplay+=`<img class="receipt-thumb" src="${item.receipt.content}">`; receiptDisplay+=`<button onclick="viewReceipt(${i},'settled')">View</button>` } else receiptDisplay='—';
+      settledTable.innerHTML+=`<tr class="paid"><td>${i+1}</td><td>${item.project}</td><td>${item.total}</td><td>${item.percent}</td><td>${amt.toFixed(2)}</td><td>${receiptDisplay}</td><td>${item.date}</td><td>Paid</td><td><button onclick="moveBack(${i})">♻️ Back</button><button onclick="deleteSettled(${i})">🗑️</button></td></tr>`;
     });
   }
 
